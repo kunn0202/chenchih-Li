@@ -1843,3 +1843,6 @@
 2026-11-30,6887,0,Dealer_self,3000
 2026-11-30,6887,0,Foreign_Investor,3000
 2026-11-30,6887,0,Investment_Trust,0
+2026-12-01,6887,3000,Dealer_self,4000
+2026-12-01,6887,1000,Foreign_Investor,7000
+2026-12-01,6887,0,Investment_Trust,0
