@@ -279,26 +279,47 @@ def tpex_amount_local(dates):
 
 
 # ---------- 三大法人買賣超（金額） ----------
+_shown_names = False
+
+
 def inst_from_rows(rows):
     """rows: [[名稱, ..., 買賣超], ...]，回傳 (外資, 投信, 自營商) 億元"""
+    global _shown_names
     fi = it = None
+    fi_all = fi_dealer = fi_plain = None
     dl_parts, dl_total = [], None
+    names = []
     for r in rows:
-        name = str(r[0]).replace(" ", "").strip()
+        name = str(r[0]).replace(" ", "").replace("　", "").strip()
+        names.append(name)
         vals = [num(x) for x in r[1:]]
         vals = [v for v in vals if v is not None]
         if not vals:
             continue
         net = vals[-1]
-        if "不含外資自營商" in name:
+        if "外資" in name and "不含" in name:                     # 外資及陸資(不含外資自營商)
             fi = net
-        elif name == "投信":
+        elif "外資" in name and "自營商" in name:                 # 外資自營商
+            fi_dealer = net
+        elif "外資" in name and "合計" in name:                   # 外資及陸資合計
+            fi_all = net
+        elif name in ("外資及陸資", "外資", "外資及陸資買賣超"):
+            fi_plain = net
+        elif name.startswith("投信"):
             it = net
-        elif name.startswith("自營商(") and "外資" not in name:
+        elif name.startswith("自營商(") or name.startswith("自營商（"):
             dl_parts.append(net)
-        elif name in ("自營商", "自營商合計"):
+        elif name in ("自營商", "自營商合計", "自營商計"):
             dl_total = net
+    if fi is None:
+        if fi_plain is not None:
+            fi = fi_plain
+        elif fi_all is not None:
+            fi = fi_all - (fi_dealer or 0)
     dl = sum(dl_parts) if dl_parts else dl_total
+    if fi is None and (it is not None or dl is not None) and not _shown_names:
+        print(f"    ⚠ 找不到外資列，表格列名：{names}")
+        _shown_names = True
     conv = lambda v: None if v is None else round(v / 1e8, 2)
     return conv(fi), conv(it), conv(dl)
 
