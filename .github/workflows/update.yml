@@ -49,6 +49,11 @@ jobs:
         if: steps.mode.outputs.sat == 'false'
         run: python -u update_revenue.py
 
+      - name: 更新大盤指數與法人
+        if: steps.mode.outputs.sat == 'false'
+        run: python -u update_market.py
+        continue-on-error: true
+
       - name: 更新大戶籌碼
         run: python -u update_tdcc.py
         continue-on-error: true

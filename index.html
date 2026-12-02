@@ -78,6 +78,31 @@ th.stcol,td.stcol{width:30px;padding-left:9px;padding-right:0;text-align:center}
   border-radius:10px;padding:11px 14px;font-size:14px;font-weight:700;cursor:pointer;
   width:100%;margin-bottom:12px}
 #dailyBtn:hover{filter:brightness(1.08)}
+#mktBtn{background:linear-gradient(135deg,#2563eb,#3b82f6);color:#fff;border:none;
+  border-radius:10px;padding:11px 14px;font-size:14px;font-weight:700;cursor:pointer;
+  width:100%;margin-bottom:12px}
+#mktBtn:hover{filter:brightness(1.08)}
+#mktBox{display:none;position:fixed;inset:0;z-index:300;background:var(--bg,#0b1220);
+  overflow:auto;padding:58px 12px 24px}
+#mktBox.show{display:block}
+#mktBar{position:fixed;top:0;left:0;right:0;height:48px;background:var(--panel);
+  border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px;padding:0 12px;z-index:301}
+#mktBar .tab{background:var(--card);color:var(--dim);border:1px solid var(--line);
+  border-radius:7px;padding:7px 14px;font-size:14px;cursor:pointer}
+#mktBar .tab.act{background:#3b82f6;color:#fff;border-color:#3b82f6}
+#mktBar .x{margin-left:auto;background:var(--card);border:1px solid var(--line);
+  color:var(--text);border-radius:50%;width:32px;height:32px;font-size:18px;cursor:pointer}
+#mktWrap{max-width:1100px;margin:0 auto}
+#mktSum{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:10px}
+#mktSum .it{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+#mktSum .k{font-size:12px;color:var(--dim)}
+#mktSum .v{font-size:18px;font-weight:700;margin-top:2px}
+#mktSum .up{color:#ef4444}#mktSum .dn{color:#22c55e}
+#mktWrap .chart{position:relative;background:#131c2b;border:1px solid var(--line);border-radius:10px;
+  margin-bottom:6px;overflow:hidden}
+#mktWrap .legend{position:absolute;top:6px;left:10px;z-index:5;font-size:12px;color:#8fa0b8;
+  pointer-events:none;background:rgba(19,28,43,.85);padding:2px 6px;border-radius:5px}
+#mktNote{font-size:12px;color:var(--dim);margin-top:6px}
 #dailyBox{display:none;position:fixed;inset:0;z-index:300;background:rgba(5,10,20,.96);
   overflow:auto;padding:56px 12px 20px}
 #dailyBox.show{display:block}
@@ -181,6 +206,23 @@ th.sortable.desc::after{content:"▼";font-size:8px;margin-left:4px}
     <button class="clr" id="clrBtn" onclick="clearKw()">×</button>
   </div>
     <button id="dailyBtn" onclick="openDaily()">📊 今日盤前分析</button>
+    <button id="mktBtn" onclick="openMkt()">📈 大盤走勢與法人動向</button>
+  <div id="mktBox">
+    <div id="mktBar">
+      <button class="tab act" id="mtab_taiex" onclick="showMkt('taiex')">加權指數</button>
+      <button class="tab" id="mtab_tpex" onclick="showMkt('tpex')">櫃買指數</button>
+      <button class="x" onclick="closeMkt()">×</button>
+    </div>
+    <div id="mktWrap">
+      <div id="mktSum"></div>
+      <div class="chart"><div class="legend" id="mlg1"></div><div id="m1"></div></div>
+      <div class="chart"><div class="legend" id="mlg2"></div><div id="m2"></div></div>
+      <div class="chart"><div class="legend" id="mlg3"></div><div id="m3"></div></div>
+      <div class="chart"><div class="legend" id="mlg4"></div><div id="m4"></div></div>
+      <div class="chart"><div class="legend" id="mlg5"></div><div id="m5"></div></div>
+      <div id="mktNote">金額單位：億元。外資為「外資及陸資（不含外資自營商）」；自營商含自行買賣與避險。櫃買成交金額為上櫃個股加總。</div>
+    </div>
+  </div>
   <div id="dailyBox">
     <div id="dailyBar">
       <select id="dailySel" onchange="showDaily(this.value)"></select>
@@ -271,7 +313,106 @@ let fundData=null;
 let savedRange=null;
 let rawWeek=null;
 let tdcc=null;   // 大戶持股週資料 [{date,big}]
+let histState="";  // 日K 歷史：""=未載入、"loading"、"done"
 let dailyList=null;
+// ── 大盤走勢 ──────────────────────────────
+const mktCache={};let mktKey="taiex",mktCharts=[];
+function openMkt(){document.getElementById("mktBox").classList.add("show");showMkt(mktKey)}
+function closeMkt(){document.getElementById("mktBox").classList.remove("show");
+  mktCharts.forEach(c=>{try{c.remove()}catch(e){}});mktCharts=[]}
+function showMkt(k){
+  mktKey=k;
+  ["taiex","tpex"].forEach(x=>document.getElementById("mtab_"+x).classList.toggle("act",x===k));
+  if(mktCache[k]){drawMkt(mktCache[k]);return}
+  document.getElementById("mktSum").innerHTML='<div class="it"><div class="k">載入中…</div></div>';
+  fetch("market/"+k+".json?"+Date.now()).then(r=>r.json())
+    .then(d=>{mktCache[k]=d;if(mktKey===k)drawMkt(d)})
+    .catch(()=>{document.getElementById("mktSum").innerHTML='<div class="it"><div class="k">尚無資料</div></div>'});
+}
+function drawMkt(D){
+  mktCharts.forEach(c=>{try{c.remove()}catch(e){}});mktCharts=[];
+  const n=D.d.length;if(!n)return;
+  const bars=[];for(let i=0;i<n;i++)if(D.c[i]!=null)bars.push({i,time:D.d[i],open:D.o[i],high:D.h[i],low:D.l[i],close:D.c[i]});
+  const val=(a,i)=>a&&a[i]!=null?a[i]:null;
+  const fmtY=v=>v==null?"-":(v>=0?"+":"")+v.toFixed(2);
+  const cls=v=>v==null?"":(v>=0?"up":"dn");
+
+  // 摘要卡片
+  const L=bars.length-1,last=bars[L],prev=bars[L-1]||last,li=last.i;
+  const ch=last.close-prev.close,pct=ch/prev.close*100;
+  const card=(k,v,c="")=>`<div class="it"><div class="k">${k}</div><div class="v ${c}">${v}</div></div>`;
+  document.getElementById("mktSum").innerHTML=
+    card(D.name+" "+last.time.slice(5).replace("-","/"),last.close.toLocaleString(undefined,{maximumFractionDigits:2}),cls(ch))+
+    card("漲跌",`${ch>=0?"▲":"▼"} ${Math.abs(ch).toFixed(2)}（${pct>=0?"+":""}${pct.toFixed(2)}%）`,cls(ch))+
+    card("成交金額",val(D.amt,li)==null?"-":val(D.amt,li).toLocaleString(undefined,{maximumFractionDigits:0})+" 億")+
+    card("外資",fmtY(val(D.fi,li))+" 億",cls(val(D.fi,li)))+
+    card("投信",fmtY(val(D.it,li))+" 億",cls(val(D.it,li)))+
+    card("自營商",fmtY(val(D.dl,li))+" 億",cls(val(D.dl,li)));
+
+  const mob=window.innerWidth<=900;
+  const opt={layout:{background:{color:"#131c2b"},textColor:"#8fa0b8",fontSize:mob?12:11},
+    grid:{vertLines:{color:"#1c2739"},horzLines:{color:"#1c2739"}},
+    rightPriceScale:{borderColor:"#26344a",minimumWidth:70},
+    timeScale:{borderColor:"#26344a",visible:false},
+    crosshair:{mode:LightweightCharts.CrosshairMode.Normal,
+      vertLine:{color:"#8fa0b8",width:1,style:LightweightCharts.LineStyle.Dashed,labelBackgroundColor:"#3b82f6"},
+      horzLine:{visible:false,labelVisible:false}},
+    handleScroll:{mouseWheel:true,pressedMouseMove:true,horzTouchDrag:true,vertTouchDrag:false},
+    handleScale:{axisPressedMouseMove:{time:true,price:false},pinch:true,mouseWheel:true}};
+  const mk=(id,h,extra={})=>{const c=LightweightCharts.createChart(document.getElementById(id),{...opt,height:h,...extra});mktCharts.push(c);return c};
+
+  const k1=mk("m1",mob?260:340,{crosshair:{...opt.crosshair,horzLine:{color:"#8fa0b8",width:1,style:LightweightCharts.LineStyle.Dashed,labelBackgroundColor:"#3b82f6"}}});
+  const cs=k1.addCandlestickSeries({upColor:"#d64545",downColor:"#2e9e5b",borderUpColor:"#d64545",
+    borderDownColor:"#2e9e5b",wickUpColor:"#d64545",wickDownColor:"#2e9e5b"});
+  cs.setData(bars.map(b=>({time:b.time,open:b.open,high:b.high,low:b.low,close:b.close})));
+  const maDef=MA_OPTIONS.map(m=>[m[0],m[1]]);   // MA5、10、24、72、200，顏色與個股圖相同
+  const maSr=maDef.map(([p,col])=>{
+    const s=k1.addLineSeries({color:col,lineWidth:1.3,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});
+    const arr=bars.map((b,i)=>{if(i<p-1)return {time:b.time};let s=0;for(let j=0;j<p;j++)s+=bars[i-j].close;return {time:b.time,value:s/p}});
+    s.setData(arr);return {p,col,arr};
+  });
+
+  const hist=(id,key,colFn,last)=>{
+    const c=mk(id,mob?100:110,last?{timeScale:{...opt.timeScale,visible:true}}:{});
+    const s=c.addHistogramSeries({base:0,priceFormat:{type:"price",precision:0,minMove:1},priceLineVisible:false});
+    s.setData(bars.map(b=>{const v=val(D[key],b.i);return v==null?{time:b.time}:{time:b.time,value:v,color:colFn(v,b)}}));
+    c.priceScale("right").applyOptions({scaleMargins:{top:0.15,bottom:0.05}});
+    return {c,s};
+  };
+  const pn=v=>v>=0?"#ef4444":"#22c55e";
+  const h2=hist("m2","amt",(v,b)=>b.close>=b.open?"#e8a0a0":"#96ccae");
+  const h3=hist("m3","fi",pn),h4=hist("m4","it",pn),h5=hist("m5","dl",pn,true);
+
+  const all=[k1,h2.c,h3.c,h4.c,h5.c];let lock=false;
+  all.forEach(a=>a.timeScale().subscribeVisibleLogicalRangeChange(r=>{
+    if(lock||!r)return;lock=true;all.forEach(o=>{if(o!==a)try{o.timeScale().setVisibleLogicalRange(r)}catch(e){}});lock=false;
+  }));
+  const cross=[{c:k1,s:cs},{c:h2.c,s:h2.s},{c:h3.c,s:h3.s},{c:h4.c,s:h4.s},{c:h5.c,s:h5.s}];let cl=false;
+  cross.forEach(({c})=>c.subscribeCrosshairMove(p=>{
+    if(cl)return;cl=true;
+    cross.forEach(t=>{if(t.c===c)return;if(!p.time)t.c.clearCrosshairPosition();else{try{t.c.setCrosshairPosition(0,p.time,t.s)}catch(e){}}});
+    cl=false;
+    const i=p.time?bars.findIndex(b=>b.time===p.time):bars.length-1;
+    legend(i<0?bars.length-1:i);
+  }));
+
+  function legend(i){
+    const b=bars[i],k=b.i,pc=i>0?bars[i-1].close:b.close,c=b.close>=pc?"#ef4444":"#22c55e";
+    document.getElementById("mlg1").innerHTML=
+      `<span style="color:${c}">${b.time} 開 ${b.open.toFixed(2)} 高 ${b.high.toFixed(2)} 低 ${b.low.toFixed(2)} 收 ${b.close.toFixed(2)}</span><br>`+
+      maSr.map(m=>`<span style="color:${m.col}">MA${m.p} ${m.arr[i].value==null?"-":m.arr[i].value.toFixed(2)}</span>`).join(" ");
+    const lg=(id,name,v,unit)=>document.getElementById(id).innerHTML=
+      `${name} <span style="color:${v==null||unit?"#e2e8f0":v>=0?"#ef4444":"#22c55e"}">${v==null?"-":unit?v.toLocaleString(undefined,{maximumFractionDigits:0}):fmtY(v)}</span> 億`;
+    lg("mlg2","成交金額",val(D.amt,k),true);
+    lg("mlg3","外資",val(D.fi,k));lg("mlg4","投信",val(D.it,k));lg("mlg5","自營商",val(D.dl,k));
+  }
+  legend(bars.length-1);
+  k1.timeScale().setVisibleLogicalRange({from:Math.max(0,bars.length-(mob?60:120)),to:bars.length+2});
+}
+window.addEventListener("resize",()=>{
+  if(!document.getElementById("mktBox").classList.contains("show"))return;
+  clearTimeout(window._mktRz);window._mktRz=setTimeout(()=>{if(mktCache[mktKey])drawMkt(mktCache[mktKey])},250);
+});
 function openDaily(){
   const box=document.getElementById("dailyBox");
   box.classList.add("show");
@@ -429,6 +570,7 @@ function pick(id){
   savedRange=null;
   rawWeek=null;
   tdcc=null;
+  histState="";
   document.getElementById("panel").classList.add("show");
   document.getElementById("detail").innerHTML='<div class="ph">載入中…</div>';
   const tdccReq=fetch("tdcc_data/"+id+".csv?"+Date.now())
@@ -444,6 +586,48 @@ function pick(id){
      if(cur && cur.stock_id !== id) return;
      document.getElementById("detail").innerHTML='<div class="ph">找不到線圖資料</div>'
    });
+}
+// 往左拖到最舊的 K 棒時，直接讀 stock_data / inst_data 原始檔，把 2016 年起的歷史接在前面
+function csvRows(txt){
+  if(!txt)return {head:[],rows:[]};
+  const lines=txt.replace(/^\uFEFF/,"").trim().split(/\r?\n/);
+  return {head:lines.shift().split(","),rows:lines.map(l=>l.split(","))};
+}
+function loadHist(){
+  if(histState||!cur||!raw)return;
+  histState="loading";
+  const id=cur.stock_id;
+  const get=u=>fetch(u+"?"+Date.now()).then(r=>r.ok?r.text():"").catch(()=>"");
+  Promise.all([get("stock_data/"+id+".csv"),get("inst_data/"+id+".csv")]).then(([ptxt,itxt])=>{
+    if(!cur||cur.stock_id!==id)return;
+    histState="done";
+    const P=csvRows(ptxt),H=P.head,col=n=>H.indexOf(n);
+    const iD=col("date"),iO=col("open"),iH=col("max"),iL=col("min"),iC=col("close"),iV=col("Trading_Volume");
+    if([iD,iO,iH,iL,iC,iV].some(x=>x<0))return;
+    // 法人：{date:{fi,it,dl}}，單位張
+    const I=csvRows(itxt),ih=I.head,KEY={Foreign_Investor:"fi",Investment_Trust:"it",Dealer_self:"dl",Dealer_Hedging:"dl"};
+    const jd=ih.indexOf("date"),jn=ih.indexOf("name"),jb=ih.indexOf("buy"),js=ih.indexOf("sell"),inst={};
+    if(jd>=0&&jn>=0)I.rows.forEach(r=>{const k=KEY[r[jn]];if(!k)return;
+      const o=inst[r[jd]]||(inst[r[jd]]={fi:0,it:0,dl:0});o[k]+=((+r[jb]||0)-(+r[js]||0))/1000});
+    const now=toBars(raw),first=now[0].time,pre=[];
+    P.rows.forEach(r=>{const d=r[iD],c=+r[iC];if(d>="2016-01-01"&&d<first&&c>0)pre.push(r)});
+    if(!pre.length)return;
+    pre.sort((x,y)=>x[iD]<y[iD]?-1:1);
+    const r2=v=>Math.round(+v*100)/100,r1=v=>Math.round(v*10)/10;
+    const keep=(a,fill)=>a&&a.length?a:now.map(()=>fill);
+    const ins=(d,k)=>inst[d]?r1(inst[d][k]):0;
+    raw={...raw,
+      d:[...pre.map(r=>r[iD]),...now.map(b=>b.time)],
+      o:[...pre.map(r=>r2(r[iO])),...raw.o],h:[...pre.map(r=>r2(r[iH])),...raw.h],
+      l:[...pre.map(r=>r2(r[iL])),...raw.l],c:[...pre.map(r=>r2(r[iC])),...raw.c],
+      v:[...pre.map(r=>Math.round((+r[iV]||0)/1000)),...raw.v],
+      fi:[...pre.map(r=>ins(r[iD],"fi")),...keep(raw.fi,0)],
+      it:[...pre.map(r=>ins(r[iD],"it")),...keep(raw.it,0)],
+      dl:[...pre.map(r=>ins(r[iD],"dl")),...keep(raw.dl,0)]};
+    let r0=null;try{r0=charts[0].timeScale().getVisibleLogicalRange()}catch(e){}
+    if(r0)window._pendingRange={from:r0.from+pre.length,to:r0.to+pre.length};
+    if(period==="D"&&mainTab==="chart")draw();
+  });
 }
 function parseTdcc(txt){
   if(!txt)return [];
@@ -782,6 +966,8 @@ function draw(){
   if(charts.length){
     try{const r=charts[0].timeScale().getVisibleLogicalRange();if(r)savedRange=r;}catch(e){}
   }
+  if(window._pendingRange){savedRange=window._pendingRange;window._pendingRange=null;
+  }
   charts.forEach(c=>{try{c.remove()}catch(e){}});charts=[];
   const bars=bakBars();
   const closes=bars.map(b=>b.close);
@@ -1095,6 +1281,7 @@ window.refreshDed = () => {
 
   c1.timeScale().subscribeVisibleLogicalRangeChange(r=>{
     if(r)savedRange=r;
+    if(r&&r.from<3&&period==="D"&&!histState)loadHist();
     clearTimeout(updTimer);
       updTimer=setTimeout(()=>updateAll(-1),200);
   });
