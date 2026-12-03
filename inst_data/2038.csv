@@ -2154,3 +2154,6 @@
 2026-12-02,2038,1000,Dealer_self,0
 2026-12-02,2038,19000,Foreign_Investor,52007
 2026-12-02,2038,0,Investment_Trust,0
+2026-12-03,2038,2000,Dealer_self,1000
+2026-12-03,2038,85000,Foreign_Investor,19000
+2026-12-03,2038,0,Investment_Trust,0
