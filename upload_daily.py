@@ -53,15 +53,33 @@ def run(cmd):
     return r.returncode, (r.stdout or "") + (r.stderr or "")
 
 print("\n上傳中…")
-run("git pull --no-rebase -X ours")
+lock = os.path.join(BASE_DIR, ".git", "index.lock")
+if os.path.exists(lock):
+    try:
+        os.remove(lock)
+        print("已清除殘留的 git 鎖定檔")
+    except Exception:
+        pass
+
 run("git add -A")
 code, out = run(f'git commit -m "盤前分析 {keep[0]["date"]}"')
-if "nothing to commit" in out:
+if "nothing to commit" in out and "ahead" not in run("git status -sb")[1]:
     print("沒有新的變更")
     raise SystemExit
-code, out = run("git push")
-if code == 0:
-    print("完成，2 分鐘後就能在網站上看到")
+
+# GitHub 自動更新可能同時在推送，失敗就先同步再重試
+import time
+for att in range(1, 4):
+    pc, pout = run("git pull --no-rebase --no-edit -X ours")
+    if pc != 0:
+        print(f"同步失敗（第 {att}/3 次）：")
+        print(pout[-300:])
+    code, out = run("git push")
+    if code == 0:
+        print("完成，2 分鐘後就能在網站上看到")
+        break
+    print(f"推送失敗（第 {att}/3 次），30 秒後重試…")
+    time.sleep(30)
 else:
     print("推送失敗：")
     print(out[-500:])
