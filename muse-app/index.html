@@ -869,19 +869,15 @@ function syncBarHTML(){
    最新清單直接顯示彩色海報，再背景更新清單；清單抓不到也不退備用版，
    只有圖片本身三種網址都載不到時才退回藍色結構海報。 */
 var DAILY_BASE='https://kunn0202.github.io/chenchih-Li/daily/';
-/* Muse 今日海報：圖檔放在 app 自己的 assets/，固定清單最前面預設顯示；
-   背景更新原站清單時也要保留，不被舊海報蓋掉。舊海報留在下拉選單。 */
-var DAILY_PINNED=[{date:'2026-12-18',file:'2026-12-18.svg',source:'Muse'},
- {date:'2026-12-17',file:'2026-12-17.svg',source:'Muse'},
- {date:'2026-12-16',file:'2026-12-16.svg',source:'Muse'},
- {date:'2026-12-15',file:'2026-12-15.svg',source:'Muse'},
- {date:'2026-12-14',file:'2026-12-14.svg',source:'Muse'}];
+/* 海報清單以遠端 daily/index.json 為準，不內建固定海報；
+   用戶 2026-12-21 要求刪除 Muse 海報，內建 fallback 只保留原站舊海報清單。 */
+var DAILY_PINNED=[];
 var DAILY_KNOWN=DAILY_PINNED.concat([['2026-12-11'],['2026-12-10'],['2026-12-09'],['2026-12-08'],['2026-12-07'],
  ['2026-12-03'],['2026-12-02'],['2026-12-01'],['2026-11-30'],['2026-11-27'],['2026-11-26'],
  ['2026-11-24'],['2026-11-23'],['2026-11-19'],['2026-11-18'],['2026-11-17'],['2026-11-16'],
  ['2026-11-13'],['2026-11-12'],['2026-11-11']].map(function(a){return {date:a[0],file:a[0]+'.png'};}));
 var dailyPoster={state:'ready',items:DAILY_KNOWN.slice(),selectedDate:DAILY_KNOWN[0].date,
-  updated:'2026-12-18',imgState:'idle',retryNonce:0,imgTry:0,indexOk:false};
+  updated:'2026-12-11',imgState:'idle',retryNonce:0,imgTry:0,indexOk:false};
 var dailyInFlight=false, dailyLastTry=0;
 function dailyItem(){
   for(var i=0;i<dailyPoster.items.length;i++)
@@ -894,7 +890,7 @@ function dailyImgUrl(item){
     return base+'?v='+encodeURIComponent(dailyPoster.updated);
   if(dailyPoster.imgTry>=2)
     return base+'?r='+(dailyPoster.retryNonce+1);
-  return dailyPoster.retryNonce?base+'?r='+dailyPoster.retryNonce:base;
+  return dailyPoster.retryNonce?base+'?r='+dailyPoster.retryNonce:base+'?v='+encodeURIComponent(dailyPoster.updated||'');
 }
 function dailyWeekdayShort(dateStr){
   var m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr||'');
@@ -970,7 +966,7 @@ function dailyProbeNewer(){
       if(state.tab==='poster') render(true);
     };
     im.onerror=function(){ if(!settled){ settled=true; clearTimeout(timer); next(); } };
-    im.src=DAILY_BASE+date+'.png';
+    im.src=DAILY_BASE+date+'.png?t='+Date.now();
   })();
 }
 function loadDailyPoster(force){
@@ -987,7 +983,7 @@ function loadDailyPoster(force){
           &&/^[A-Za-z0-9][A-Za-z0-9._-]*\.(png|jpe?g|webp|gif|svg)$/i.test(it.file||'');
       });
       if(!items.length) throw new Error('no-items');
-      /* Muse 今日海報固定最前面，原站清單只補舊海報（同日期以 Muse 版為準） */
+      /* 以遠端清單為準，不合併內建清單，避免已刪除海報復活 */
       items=DAILY_PINNED.concat(items.filter(function(it){
         return !DAILY_PINNED.some(function(p){return p.date===it.date;});
       })).sort(function(x,y){ return x.date<y.date?1:(x.date>y.date?-1:0); }); /* 最新日期排第一並預設顯示 */
