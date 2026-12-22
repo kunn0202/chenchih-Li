@@ -153,6 +153,8 @@ button{font:inherit;touch-action:manipulation;color:inherit;background:none;bord
 .condchips{display:flex;flex-wrap:wrap;gap:7px}
 .condchip{border:1px solid var(--line);background:var(--panel);color:var(--dim);border-radius:999px;padding:7px 11px;font-size:13px;font-weight:700;min-height:36px}
 .condchip .n{color:var(--faint);font-size:12px;margin-left:5px;font-variant-numeric:tabular-nums}
+.chipwarn{margin:10px 0;padding:10px 14px;border:1px solid rgba(251,191,36,.65);background:rgba(251,191,36,.12);color:#fde68a;border-radius:12px;font-weight:800;font-size:14px}
+.recalc{font-size:11px;color:#4ade80;font-weight:800}.recalc.warn{color:#fbbf24}
 .condchip.on{background:var(--accent);border-color:var(--accent);color:#03263a}
 .condchip.on .n{color:#075985}
 .selbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:16px 0 2px;color:var(--dim);font-size:13px}
@@ -544,11 +546,72 @@ function snapshotSourceLabel(){
 function snapshotLabel(){
   return SCREEN_DATE+' 收盤快照（'+snapshotSourceLabel()+'）';
 }
+var closePriceDate=null; /* 14:05 全市場收盤價日期（close_prices.json） */
 function setSnapshotLiveUI(){
   liveInfo.ok=false; liveInfo.failed=screenFailed;
-  liveInfo.chip='盤後 · '+snapshotMD();
-  liveInfo.msg='盤後更新 · 篩選資料日期 '+SCREEN_DATE+'（'+snapshotSourceLabel()+'）';
+  if(closePriceDate&&closePriceDate>=SCREEN_DATE){
+    liveInfo.chip='收盤 · '+closePriceDate.slice(5).replace('-','/');
+    liveInfo.msg='收盤價 '+closePriceDate+'（14:05 更新）・籌碼/篩選 '+SCREEN_DATE+'（'+snapshotSourceLabel()+'）';
+  }else{
+    liveInfo.chip='盤後 · '+snapshotMD();
+    liveInfo.msg='盤後更新 · 篩選資料日期 '+SCREEN_DATE+'（'+snapshotSourceLabel()+'）';
+  }
   setLiveUI();
+}
+/* 14:05 全市場收盤價（close_prices.json，GitHub 排程抓證交所+櫃買 OHLCV）：
+   日期 >= 篩選資料日期才套用（晚上原站更新後以原站為準、不倒退）；
+   價格套到選股/自選/搜尋/詳情/模擬現價，並以 liveBars 補上當天K棒
+   （日K補棒、週K/月K彙總、還原K同步，MA/支撐壓力/KD/讀數含當天棒；
+    歷史已有同日棒時覆蓋不重複）。抓不到維持原價格不報錯。 */
+var closeInFlight=false, closeLiveAt=0;
+function applyClosePrices(j){
+  if(!j||!/^\d{4}-\d{2}-\d{2}$/.test(j.date||'')||!j.prices) return false;
+  if(j.date<SCREEN_DATE) return false; /* 原站盤後較新：以原站為準 */
+  var d8=j.date.replace(/-/g,''), n=0;
+  Object.keys(j.prices).forEach(function(code){
+    var pr=j.prices[code]; if(!pr||!(pr.c>0)) return;
+    var a=ALLMAP[code], sc=SCREENMAP[code], q=Q[code];
+    if(!a&&!sc&&!q) return;
+    var prev=(a&&a.asOf&&a.asOf<j.date&&a.price>0)?a.price:null;
+    var chg=prev?(pr.c-prev)/prev*100:null;
+    if(a){ a.price=pr.c; if(chg!=null) a.change_pct=chg; a.asOf=j.date; }
+    if(sc) sc.close=pr.c;
+    if(q&&q.kind==='stock'){ q.price=pr.c; if(chg!=null) q.change_pct=chg; q.asOf=j.date; }
+    liveBars[code]={d:d8,o:pr.o>0?pr.o:pr.c,h:pr.h>0?pr.h:pr.c,l:pr.l>0?pr.l:pr.c,c:pr.c,v:Math.round((pr.v||0)/1000)};
+    if(typeof paperPrices!=='undefined') paperPrices[code]={price:pr.c,date:j.date,src:'收盤價'};
+    if(typeof syncFocus==='function') syncFocus(code);
+    n++;
+  });
+  if(!n) return false;
+  closePriceDate=j.date; closeLiveAt=Date.now();
+  if(j.date>SCREEN_DATE&&j.screen){ /* 價格類條件改用今日收盤重算，籌碼/基本面維持原值 */
+    Object.keys(j.screen).forEach(function(code){
+      var sc=SCREENMAP[code], f=j.screen[code]; if(!sc||!f) return;
+      PRICE_CONDS.forEach(function(k){ if(k!=='vol'&&f[k]!=null) sc.flags[k]=!!f[k]; });
+      if(f.vol20!=null) sc.vol20=f.vol20;
+      if(f.rs!=null) sc.rs=f.rs;
+    });
+    priceScreenDate=j.date; recountConds();
+  }
+  setSnapshotLiveUI();
+  if(state.tab==='screener'&&typeof updateScreener==='function') updateScreener();
+  else if(typeof render==='function') render(true);
+  if(currentDetail&&!(typeof dragState!=='undefined'&&dragState)&&typeof refreshDetail==='function') refreshDetail();
+  return true;
+}
+function loadClosePrices(force){
+  if(closeInFlight) return;
+  if(!force&&Date.now()-closeLiveAt<600000) return;
+  closeInFlight=true;
+  var urls=['../close_prices.json?_='+Date.now(),
+            'https://kunn0202.github.io/chenchih-Li/close_prices.json?_='+Date.now()];
+  (function tryUrl(i){
+    if(i>=urls.length){ closeInFlight=false; return; }
+    fetchSnapshotJson(urls[i]).then(function(j){
+      closeInFlight=false;
+      if(!applyClosePrices(j)) closeLiveAt=Date.now()-540000;
+    }).catch(function(){ tryUrl(i+1); });
+  })(0);
 }
 ALL_RAW.split(';').forEach(function(r){
   var a=r.split('|'); if(a.length<4) return;
@@ -602,6 +665,16 @@ var COND_GROUPS=[
 var COND_DEFS={};
 COND_GROUPS.forEach(function(g){ g.items.forEach(function(i){ COND_DEFS[i.k]=i; }); });
 function condPass(s,k){ return k==='vol' ? (s.vol20>=500) : !!s.flags[k]; }
+/* 條件分類：價格類 14:05 以今日收盤重算；籌碼類晚上才完整；基本面維持原值 */
+var PRICE_CONDS=['c1','c2','c3','c4','d5','d10','d24','d72','over_month','over_week','cross','vol'];
+var CHIP_CONDS=['foreign_buy','trust_buy','domestic_buy','domestic_streak','big_up'];
+var priceScreenDate=null; /* 價格條件已重算到的日期（> SCREEN_DATE 時生效） */
+function chipWarnHTML(){
+  if(!(closePriceDate&&closePriceDate>SCREEN_DATE)) return '';
+  var sel=selectedConds().filter(function(k){ return CHIP_CONDS.indexOf(k)>=0; });
+  if(!sel.length) return '';
+  return '<div class="chipwarn" role="alert">⚠ 籌碼資料為 '+esc(SCREEN_DATE)+'，今晚更新後才完整（價格條件已用 '+esc(closePriceDate)+' 收盤重算）</div>';
+}
 function recountConds(){
   COND_COUNTS={};
   Object.keys(COND_DEFS).forEach(function(k){
@@ -1124,7 +1197,12 @@ function condGroupsHTML(){
       return '<button class="condchip'+(on?' on':'')+'" data-cond="'+i.k+'" aria-pressed="'+on+'" title="'+esc(i.d)+'">'
         +esc(i.t)+'<span class="n" data-cond-count="'+i.k+'">'+(COND_COUNTS[i.k]!=null?COND_COUNTS[i.k]:'')+'</span></button>';
     }).join('');
-    return '<div class="cond-group"><h5>'+esc(g.t)+'</h5><div class="condchips">'+chips+'</div></div>';
+    var tag='';
+    if(priceScreenDate&&priceScreenDate>SCREEN_DATE){
+      if(g.t==='強度與高點'||g.t==='均線與扣抵'||g.t==='量能') tag=' <span class="recalc">今日收盤重算</span>';
+      if(g.t==='籌碼面') tag=' <span class="recalc warn">昨晚資料</span>';
+    }
+    return '<div class="cond-group"><h5>'+esc(g.t)+tag+'</h5><div class="condchips">'+chips+'</div></div>';
   }).join('');
 }
 function renderScreener(){
@@ -1133,6 +1211,7 @@ function renderScreener(){
   return '<input class="search" id="search" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="搜尋全市場：力特、3051、中鋼、2002、2330" value="'+esc(state.query)+'" aria-label="搜尋全市場股票">'
     +'<div class="market-results" id="marketResults"'+(state.query.trim()?'':' style="display:none"')+'>'+marketResultsHTML()+'</div>'
     +'<div class="cond-groups" id="condGroups">'+condGroupsHTML()+'</div>'
+    +'<div id="chipWarn">'+chipWarnHTML()+'</div>'
     +'<div class="selbar"><span>符合條件</span><b class="num" id="stockCount">'+list.length+'</b><span>檔 · 已選 <span id="selCount">'+sel.length+'</span> 個條件（AND 組合）· 資料 <span id="screenDate">'+esc(SCREEN_DATE)+'</span></span>'
     +'<button class="clear" data-clear-cond="1">清除全部</button></div>'
     +'<div class="sortrow">排序'
@@ -1143,7 +1222,7 @@ function renderScreener(){
     +'<div class="tablehead" aria-hidden="true"><span></span><span>股票</span><span>股價 · 漲跌</span><span></span><span>RS</span></div>'
     +'<div class="stocklist" id="stockList">'+(rows||'<div class="empty">沒有同時符合全部條件的股票<br>取消幾個條件再試一次</div>')+'</div>'
     +(list.length>state.showN?'<button class="showmore" id="showMore" data-show-more="1">顯示更多（已顯示 '+Math.min(state.showN,list.length)+' / '+list.length+' 檔）</button>':'')
-    +'<p class="scope">搜尋涵蓋上市／上櫃／興櫃／ETF／特別股共 '+ALL.length.toLocaleString('zh-TW')+' 檔，結果顯示在清單上方、不受篩選條件影響，點任一檔看日K／週K／月K技術線（可放大、十字線隨時可拖曳移動、支撐壓力在圖表上方跟隨十字線以大量與缺口判斷、主圖正下方扣抵三角形以均線顏色分辨且可鎖定扣抵位置）與量／外資／投信／大戶持股（400張以上）／KD 子圖，也可按 ☆ 加入自選。篩選為全市場 '+SCREEN.length.toLocaleString('zh-TW')+' 檔、原站全部條件，每項數字為符合檔數，多選為 AND 組合，結果依 RS 排序；指標同步自小智選股系統原站公開資料（免費資料計算），連不上時顯示內嵌快照，資料日期如上。近月高＝收盤 ≥ 上月最高 × 0.95，破月／週高＝收盤高於上月／上週最高，內資＝投信＋自營商，營收歷史新高為 2023 年以來最高。股價為盤後收盤快照（資料日期見上方狀態列）；不在篩選清單內的 ETF／興櫃／特別股搜尋價為內建收盤（逐檔標示日期），搜尋與自選會逐檔標示其收盤日期，點進詳情會以K線最新收盤更新。興櫃個股若免費來源查無K線或法人資料，詳情會直接標示，不會假裝有資料。</p>';
+    +'<p class="scope">搜尋涵蓋上市／上櫃／興櫃／ETF／特別股共 '+ALL.length.toLocaleString('zh-TW')+' 檔，結果顯示在清單上方、不受篩選條件影響，點任一檔看日K／週K／月K技術線（可放大、十字線隨時可拖曳移動、支撐壓力在圖表上方跟隨十字線以大量與缺口判斷、主圖正下方扣抵三角形以均線顏色分辨且可鎖定扣抵位置）與量／外資／投信／大戶持股（400張以上）／KD 子圖，也可按 ☆ 加入自選。篩選為全市場 '+SCREEN.length.toLocaleString('zh-TW')+' 檔、原站全部條件，每項數字為符合檔數，多選為 AND 組合，結果依 RS 排序；指標同步自小智選股系統原站公開資料（免費資料計算），連不上時顯示內嵌快照，資料日期如上。近月高＝收盤 ≥ 上月最高 × 0.95，破月／週高＝收盤高於上月／上週最高，內資＝投信＋自營商，營收歷史新高為 2023 年以來最高。股價為收盤價（交易日 14:05 全市場收盤價先更新、K棒同步補當天，價格類篩選條件 14:05 以今日收盤重算、籌碼條件晚上盤後更新（未更新前勾選籌碼條件會顯示警語），日期見上方狀態列）；不在篩選清單內的 ETF／興櫃／特別股搜尋價為內建收盤（逐檔標示日期），搜尋與自選會逐檔標示其收盤日期，點進詳情會以K線最新收盤更新。興櫃個股若免費來源查無K線或法人資料，詳情會直接標示，不會假裝有資料。</p>';
 }
 
 
@@ -2991,6 +3070,7 @@ function updateScreener(){
   var c=document.getElementById('stockCount'); if(c) c.textContent=list.length;
   var sc=document.getElementById('selCount'); if(sc) sc.textContent=selectedConds().length;
   var sd=document.getElementById('screenDate'); if(sd) sd.textContent=SCREEN_DATE;
+  var cw=document.getElementById('chipWarn'); if(cw) cw.innerHTML=chipWarnHTML();
   document.querySelectorAll('[data-cond]').forEach(function(b){
     var on=!!state.filters[b.dataset.cond]; b.classList.toggle('on',on); b.setAttribute('aria-pressed',on); });
   document.querySelectorAll('[data-cond-count]').forEach(function(el){
@@ -3112,7 +3192,7 @@ document.addEventListener('click',function(e){
   if(t.closest('[data-poster-zoom]')){ openPosterZoom(); return; }
   if(t.closest('[data-daily-retry]')){ dailyPoster.retryNonce++; dailyPoster.imgState='idle'; dailyPoster.imgTry=0; dailyLastTry=0; loadDailyPoster(true); if(state.tab==='poster') render(true); return; }
   if(t.closest('[data-sync-retry]')){ syncPoster(true); return; }
-  if(t.closest('[data-refresh]')){ loadScreenLive(true); loadIndexClose(true); syncPoster(true); loadDailyPoster(true); return; }
+  if(t.closest('[data-refresh]')){ loadScreenLive(true); loadClosePrices(true); loadIndexClose(true); syncPoster(true); loadDailyPoster(true); return; }
   var kc=t.closest('.kchart-svg'); if(kc&&currentDetail){
     if(Date.now()<suppressClickUntil) return;
     var p=chartPointIdx(kc,e.clientX);
@@ -3370,10 +3450,11 @@ setSnapshotLiveUI();
 loadDailyPoster(true);   /* 海報：最新日期預設顯示 */
 syncPoster(true);
 loadScreenLive();        /* 啟動抓原站 screener_data.json 最新收盤快照套用全市場（自動更新，不用重裝） */
+loadClosePrices();       /* 14:05 全市場收盤價 + 當天K棒同步 */
 loadIndexClose();        /* 加權/櫃買最新收盤 */
-setInterval(function(){ if(!document.hidden){ loadScreenLive(); loadIndexClose(); loadDailyPoster(); } },600000); /* 每10分鐘檢查盤後新快照/海報（失敗60秒後可重試） */
-document.addEventListener('visibilitychange',function(){ if(!document.hidden){ loadScreenLive(); loadIndexClose(); } });
-window.addEventListener('focus',function(){ loadScreenLive(); loadIndexClose(); }); /* 回到前景立即檢查盤後新快照（節流同上） */
+setInterval(function(){ if(!document.hidden){ loadScreenLive(); loadClosePrices(); loadIndexClose(); loadDailyPoster(); } },600000); /* 每10分鐘檢查盤後新快照/海報（失敗60秒後可重試） */
+document.addEventListener('visibilitychange',function(){ if(!document.hidden){ loadScreenLive(); loadClosePrices(); loadIndexClose(); } });
+window.addEventListener('focus',function(){ loadScreenLive(); loadClosePrices(); loadIndexClose(); }); /* 回到前景立即檢查盤後新快照（節流同上） */
 
 </script>
 </body>
