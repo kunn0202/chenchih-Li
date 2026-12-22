@@ -302,7 +302,8 @@ button{font:inherit;touch-action:manipulation;color:inherit;background:none;bord
 #chartOverlay .ov-close{position:fixed;top:calc(12px + env(safe-area-inset-top,0px));right:14px;z-index:80;width:48px;height:48px;border:2px solid #f87171;background:#7f1d1d;border-radius:50%;font-size:22px;font-weight:900;color:#fff;box-shadow:0 4px 16px rgba(0,0,0,.5)}
 #chartSlotBig{max-width:980px;margin:0 auto}
 .guide pre.code{background:#050b24;border:1px solid var(--line);border-radius:12px;padding:12px;font-size:12px;line-height:1.6;color:#bcd0ff;overflow-x:auto;white-space:pre}
-.sparkcell,.tablehead,.sheet-close{display:none}
+.sparkcell,.tablehead{display:none}
+.sheet-close{display:grid;place-items:center;position:fixed;top:calc(12px + env(safe-area-inset-top,0px));right:14px;z-index:65;width:48px;height:48px;border:2px solid #f87171;background:#7f1d1d;border-radius:50%;font-size:22px;font-weight:900;color:#fff;box-shadow:0 4px 16px rgba(0,0,0,.5)}
 /* ===== 電腦版寬版面（>=1024px）：手機/APK 維持原全螢幕手機版面 ===== */
 @media (min-width:1024px) and (hover:hover) and (pointer:fine){
  .appbar,.livebar,.view{width:min(1560px,100%)}
