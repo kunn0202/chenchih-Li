@@ -28,13 +28,13 @@ def roc_to_iso(d):
         return f"{int(d[:3]) + 1911:04d}-{d[3:5]}-{d[5:7]}"
     return None
 
-def fetch(url):
+def fetch(url, timeout=90, attempts=3):
     import gzip, time
     last = None
-    for attempt in range(3):
+    for attempt in range(attempts):
         try:
             req = urllib.request.Request(url, headers=HEADERS)
-            with urllib.request.urlopen(req, timeout=90) as r:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
                 raw = r.read()
                 if r.headers.get("Content-Encoding") == "gzip":
                     raw = gzip.decompress(raw)
@@ -115,7 +115,109 @@ def compute_price_screen(base, prices, date_iso):
         out[code]["c1"] = rs > 90
     return out
 
-def main():
+
+def taipei_today():
+    return datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))).date()
+
+def fetch_twse_mi_index(today):
+    """證交所 MI_INDEX 每日收盤行情（14:05 已有當日，openapi 更新太晚）。"""
+    url = ("https://www.twse.com.tw/exchangeReport/MI_INDEX?response=json&date="
+           + today.strftime("%Y%m%d") + "&type=ALLBUT0999")
+    j = fetch(url)
+    if str(j.get("date")) != today.strftime("%Y%m%d"):
+        raise ValueError(f"MI_INDEX date={j.get('date')} != {today}")
+    for tb in j.get("tables", []):
+        if "每日收盤行情" in (tb.get("title") or "") and tb.get("data"):
+            idx = {f: i for i, f in enumerate(tb["fields"])}
+            out = {}
+            for r in tb["data"]:
+                code = str(r[idx["證券代號"]]).strip()
+                close = num(r[idx["收盤價"]])
+                if not code or not close or close <= 0:
+                    continue
+                out[code] = {"o": num(r[idx["開盤價"]]) or close,
+                             "h": num(r[idx["最高價"]]) or close,
+                             "l": num(r[idx["最低價"]]) or close,
+                             "c": close,
+                             "v": int(num(r[idx["成交股數"]]) or 0)}
+            if out:
+                return out
+    raise ValueError("MI_INDEX no 每日收盤行情 table")
+
+def fetch_tpex_daily(today):
+    """櫃買網站上櫃股票每日收盤行情（openapi 曾回 525）。"""
+    roc = f"{today.year - 1911}/{today.month:02d}/{today.day:02d}"
+    url = ("https://www.tpex.org.tw/web/stock/aftertrading/otc_quotes_no1430/"
+           f"stk_wn1430_result.php?l=zh-tw&d={roc}&se=EW")
+    j = fetch(url)
+    tb = (j.get("tables") or [{}])[0]
+    if tb.get("date") != roc:
+        raise ValueError(f"TPEX date={tb.get('date')} != {roc}")
+    idx = {f.strip(): i for i, f in enumerate(tb["fields"])}
+    out = {}
+    for r in tb.get("data", []):
+        code = str(r[idx["代號"]]).strip()
+        close = num(r[idx["收盤"]])
+        if not code or not close or close <= 0:
+            continue
+        out[code] = {"o": num(r[idx["開盤"]]) or close,
+                     "h": num(r[idx["最高"]]) or close,
+                     "l": num(r[idx["最低"]]) or close,
+                     "c": close,
+                     "v": int(num(r[idx["成交股數"]]) or 0)}
+    if not out:
+        raise ValueError("TPEX empty")
+    return out
+
+def fetch_index(today, data_id):
+    """加權/櫃買指數當日 OHLC（FinMind，驗證日期=今天）。"""
+    url = ("https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockPrice"
+           f"&data_id={data_id}&start_date={today.isoformat()}&end_date={today.isoformat()}")
+    rows = fetch(url).get("data") or []
+    for r in rows:
+        if r.get("date") == today.isoformat() and num(r.get("close")):
+            c = num(r["close"])
+            return {"o": num(r.get("open")) or c, "h": num(r.get("max")) or c,
+                    "l": num(r.get("min")) or c, "c": c,
+                    "v": int(num(r.get("Trading_Volume")) or 0)}
+    raise ValueError(f"FinMind {data_id} no {today} bar")
+
+def fetch_after_hours(today):
+    """盤後定價（電子盤）：上市證交所網站 BFT41U（回傳含日期，驗證=今天；
+    openapi 版更新太晚、無日期不用。BFIAUU 是鉅額交易，不是盤後定價）。
+    上櫃櫃買 openapi tpex_off_market，只收 Date=今天的列（更新較晚，
+    還沒更新就略過上櫃，不拿昨天資料充數）。只收有成交（量>0）的檔，
+    volume 單位為張。不覆蓋一般收盤價/K棒。"""
+    out = {}
+    url = ("https://www.twse.com.tw/exchangeReport/BFT41U?response=json&date="
+           + today.strftime("%Y%m%d") + "&selectType=ALL")
+    j = fetch(url)
+    if str(j.get("date")) != today.strftime("%Y%m%d"):
+        raise ValueError(f"BFT41U date={j.get('date')} != {today}")
+    idx = {f: i for i, f in enumerate(j.get("fields", []))}
+    for r in j.get("data", []):
+        code = str(r[idx["證券代號"]]).strip()
+        price, vol = num(r[idx["成交價"]]), num(r[idx["成交數量"]])
+        if code and price and price > 0 and vol and vol > 0:
+            out[code] = {"price": price, "volume": int(vol)}
+    print(f"after-hours TWSE ok {len(out)}", file=sys.stderr)
+    try:
+        roc = f"{today.year - 1911}{today.month:02d}{today.day:02d}"
+        rows = fetch("https://www.tpex.org.tw/openapi/v1/tpex_off_market", timeout=30, attempts=2)
+        n = 0
+        for r in rows:
+            if str(r.get("Date")) != roc:
+                continue
+            code = str(r.get("SecuritiesCompanyCode", "")).strip()
+            price, vol = num(r.get("Close")), num(r.get("TradeVolume"))
+            if code and price and price > 0 and vol and vol > 0 and code not in out:
+                out[code] = {"price": price, "volume": int(vol)}; n += 1
+        print(f"after-hours TPEX ok {n} (date={roc})", file=sys.stderr)
+    except Exception as e:
+        print(f"WARN after-hours TPEX: {e}", file=sys.stderr)
+    return out
+
+def fetch_openapi_fallback():
     prices, date = {}, None
     for url, code_k, close_k, open_k, high_k, low_k, vol_k in SOURCES:
         try:
@@ -131,29 +233,77 @@ def main():
             d = roc_to_iso(row.get("Date"))
             if d and (date is None or d > date):
                 date = d
-            prices[code] = {
-                "o": num(row.get(open_k)) or close,
-                "h": num(row.get(high_k)) or close,
-                "l": num(row.get(low_k)) or close,
-                "c": close,
-                "v": int(num(row.get(vol_k)) or 0),
-            }
+            prices[code] = {"o": num(row.get(open_k)) or close,
+                            "h": num(row.get(high_k)) or close,
+                            "l": num(row.get(low_k)) or close,
+                            "c": close,
+                            "v": int(num(row.get(vol_k)) or 0)}
+    return prices, date
+
+def main():
+    today = taipei_today()
+    prices, date = {}, None
+    try:
+        prices.update(fetch_twse_mi_index(today))
+        date = today.isoformat()
+        print(f"TWSE MI_INDEX ok {date}", file=sys.stderr)
+    except Exception as e:
+        print(f"WARN MI_INDEX: {e}", file=sys.stderr)
+    try:
+        prices.update(fetch_tpex_daily(today))
+        date = today.isoformat()
+        print(f"TPEX daily ok {date}", file=sys.stderr)
+    except Exception as e:
+        print(f"WARN TPEX daily: {e}", file=sys.stderr)
+    if date != today.isoformat() or len(prices) < 1500:
+        fb, fb_date = fetch_openapi_fallback()
+        if fb and (date is None or (fb_date and fb_date >= date)):
+            for k, v in fb.items():
+                prices.setdefault(k, v)
+            date = max([d for d in (date, fb_date) if d], default=None)
+    # 指數 K 棒同步：TWII=加權、TWOII=櫃買（app 市場頁代號）
+    base0 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    prev = {}
+    try:
+        with open(os.path.join(base0, "close_prices.json"), encoding="utf-8") as f:
+            pj = json.load(f)
+        if pj.get("date") == date:
+            prev = pj.get("prices", {})
+    except Exception:
+        pass
+    for code, did in (("TWII", "TAIEX"), ("TWOII", "TPEx")):
+        try:
+            prices[code] = fetch_index(today, did)
+            print(f"index {code} ok c={prices[code]['c']}", file=sys.stderr)
+        except Exception as e:
+            print(f"WARN index {code}: {e}", file=sys.stderr)
+            if code in prev:  # 同日舊檔有指數棒就保留，不因來源暫時被擋而遺失
+                prices[code] = prev[code]
+                print(f"index {code} kept previous c={prev[code]['c']}", file=sys.stderr)
     if not prices or not date:
         print("ERROR: no prices fetched", file=sys.stderr)
         sys.exit(1)
     base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     screen = compute_price_screen(base, prices, date)
+    after_hours = {}
+    if date == today.isoformat():  # 電子盤只在收盤日=今天時抓，避免日期錯位
+        try:
+            after_hours = fetch_after_hours(today)
+        except Exception as e:
+            print(f"WARN after-hours: {e}", file=sys.stderr)
     out = {
         "date": date,
         "screen": screen,
+        "after_hours": after_hours,
+        "after_hours_date": date if after_hours else None,
         "updated": datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))).strftime("%Y-%m-%d %H:%M"),
         "count": len(prices),
         "prices": prices,
     }
-    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "close_prices.json")
+    path = os.path.join(base, "close_prices.json")
     with open(path, "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, separators=(",", ":"))
-    print(f"close_prices.json date={date} count={len(prices)}")
+    print(f"close_prices.json date={date} count={len(prices)} after_hours={len(after_hours)}")
 
 if __name__ == "__main__":
     main()

@@ -547,6 +547,7 @@ function snapshotLabel(){
   return SCREEN_DATE+' 收盤快照（'+snapshotSourceLabel()+'）';
 }
 var closePriceDate=null; /* 14:05 全市場收盤價日期（close_prices.json） */
+var afterHours={}, afterHoursDate=null; /* 盤後定價（電子盤）{code:{price,volume張}}，14:45 更新 */
 function setSnapshotLiveUI(){
   liveInfo.ok=false; liveInfo.failed=screenFailed;
   if(closePriceDate&&closePriceDate>=SCREEN_DATE){
@@ -584,6 +585,8 @@ function applyClosePrices(j){
   });
   if(!n) return false;
   closePriceDate=j.date; closeLiveAt=Date.now();
+  afterHours=(j.after_hours&&typeof j.after_hours==='object')?j.after_hours:{};
+  afterHoursDate=j.after_hours_date||(Object.keys(afterHours).length?j.date:null);
   if(j.date>SCREEN_DATE&&j.screen){ /* 價格類條件改用今日收盤重算，籌碼/基本面維持原值 */
     Object.keys(j.screen).forEach(function(code){
       var sc=SCREENMAP[code], f=j.screen[code]; if(!sc||!f) return;
@@ -2827,6 +2830,7 @@ function openDetail(code,keep){
     +'<h3>'+esc(q.name)+' <span class="num" style="color:var(--faint);font-size:15px">'+q.code+'</span></h3>'
     +'<div class="meta">'+esc(q.theme|| (q.kind==='us'?'美股':'指數'))+' · '+esc(q.asOf?(q.asOf+' 收盤（盤後快照）'):(q.kind==='stock'?snapshotLabel():'內建收盤快照'))+'</div>'
     +'<div class="bigpr"><span class="p num">'+fmt(q.price)+'</span><span class="num '+cls(q.change_pct)+'"><b>'+pct(q.change_pct)+'</b></span></div>'
+    + (afterHours[code]&&afterHours[code].price>0 ? '<div class="meta">盤後定價 <b class="num">'+fmt(afterHours[code].price)+'</b> · 成交 <b class="num">'+Number(afterHours[code].volume||0).toLocaleString('zh-TW')+' 張</b>（'+esc(afterHoursDate||'')+' 電子盤）</div>' : '')
     + screenInfoHTML(code)
     + '<div id="chartSlot">'+chartHTML(code)+'</div>'
     + (f ? '<p class="why"><b style="color:var(--text)">焦點理由：</b>'+esc(f.rationale)+'<br><b style="color:var(--text)">操作提示：</b>'+esc(f.hint)+'</p>' : '')
