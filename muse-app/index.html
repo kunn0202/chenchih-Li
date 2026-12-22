@@ -168,8 +168,6 @@ button{font:inherit;touch-action:manipulation;color:inherit;background:none;bord
 .sec-title:first-child{margin-top:2px}
 .mcard{display:flex;align-items:center;gap:12px;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:9px;width:100%;text-align:left;line-height:1.45}
 .mcard .who{min-width:0;flex:1 1 auto}.mcard svg{flex:none;display:block}
-.mcard.futcard{background:rgba(225,29,46,.12);border-color:rgba(255,82,87,.4)}
-.mcard.futcard .cd{color:var(--dim)}
 .mcard .nm{display:block;font-weight:800;line-height:1.4;white-space:nowrap}
 .mcard .cd{display:block;color:var(--faint);font-size:12.5px;line-height:1.5;margin-top:2px;overflow-wrap:anywhere}
 .mcard .pr{margin-left:auto;text-align:right;flex:none}
@@ -1472,13 +1470,10 @@ function renderMarket(){
   var tw = DATA.quotes.filter(function(q){return q.kind==='tw_index';});
   var us = DATA.quotes.filter(function(q){return q.kind==='us';});
   return '<h3 class="sec-title">台股大盤（'+mdOf(indexDate)+' 收盤 · 盤後更新）</h3>'+tw.map(marketCard).join('')
-    +'<div class="mcard futcard"><span class="who"><span class="nm">台指期夜盤</span><span class="cd num">預估開盤 '+fmt(P.futures.estOpen)+'</span></span>'
-    + sparkSVG(P.futures.spark,P.futures.changePct,84,32)
-    +'<span class="pr"><span class="p num up">'+fmt(P.futures.close)+'</span><span class="c num up">'+pct(P.futures.changePct)+'</span></span></div>'
     +'<p class="scope" style="margin-top:2px">點加權指數看上市外資／投信籌碼、點櫃買指數看櫃買外資／投信籌碼（技術線量下方，十字線對齊）。</p>'
     +'<h3 class="sec-title">盤後資料（'+mdOf(CHIPS.date)+'）</h3>'+postCard()
     +'<h3 class="sec-title">美股隔夜</h3>'+us.map(marketCard).join('')
-    +'<p class="scope">台股指數為盤後收盤（日期如上；app 開啟自動抓最新收盤，電腦版分享頁受環境限制抓不到外部資料時顯示內建 12/18 收盤）；美股為內建快照。每張卡的小圖為近 30 日收盤走勢（櫃買指數與台指期夜盤近月為 FinMind 真實收盤，夜盤至 12/14 夜盤收盤）。點指數或個股可看技術線圖。加權指數詳情技術線量下方為上市外資／投信買賣超（億）、櫃買指數詳情為櫃買外資／投信買賣超（億），與K棒同軸、十字線對齊（週K／月K自動彙總該期金額）；盤後快訊為期交所台指期／選擇權法人未平倉、散戶小台微台多空比與 Put/Call Ratio，皆為免費公開資料、盤後更新，開啟大盤頁自動抓最新，連不上顯示快照並標日期。</p>';
+    +'<p class="scope">台股指數為盤後收盤（日期如上；app 開啟自動抓最新收盤，電腦版分享頁受環境限制抓不到外部資料時顯示內建 12/18 收盤）；美股為內建快照。每張卡的小圖為近 30 日收盤走勢（櫃買指數為 FinMind 真實收盤）。點指數或個股可看技術線圖。加權指數詳情技術線量下方為上市外資／投信買賣超（億）、櫃買指數詳情為櫃買外資／投信買賣超（億），與K棒同軸、十字線對齊（週K／月K自動彙總該期金額）；盤後快訊為期交所台指期／選擇權法人未平倉、散戶小台微台多空比與 Put/Call Ratio，皆為免費公開資料、盤後更新，開啟大盤頁自動抓最新，連不上顯示快照並標日期。</p>';
 }
 
 /* ---------- 自選 ---------- */
