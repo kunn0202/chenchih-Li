@@ -562,7 +562,7 @@ function setSnapshotLiveUI(){
    價格套到選股/自選/搜尋/詳情/模擬現價，並以 liveBars 補上當天K棒
    （日K補棒、週K/月K彙總、還原K同步，MA/支撐壓力/KD/讀數含當天棒；
     歷史已有同日棒時覆蓋不重複）。抓不到維持原價格不報錯。 */
-var closeInFlight=false, closeLiveAt=0;
+var closeInFlight=false, closeLiveAt=0, lastClosePayload=null; /* 快取今日收盤 payload：篩選快照晚到時重套，避免舊價覆蓋今日價/K棒 */
 function applyClosePrices(j){
   if(!j||!/^\d{4}-\d{2}-\d{2}$/.test(j.date||'')||!j.prices) return false;
   if(j.date<SCREEN_DATE) return false; /* 原站盤後較新：以原站為準 */
@@ -582,7 +582,7 @@ function applyClosePrices(j){
     n++;
   });
   if(!n) return false;
-  closePriceDate=j.date; closeLiveAt=Date.now();
+  closePriceDate=j.date; closeLiveAt=Date.now(); lastClosePayload=j;
   afterHours=(j.after_hours&&typeof j.after_hours==='object')?j.after_hours:{};
   afterHoursDate=j.after_hours_date||(Object.keys(afterHours).length?j.date:null);
   if(j.date>SCREEN_DATE&&j.screen){ /* 價格類條件改用今日收盤重算，籌碼/基本面維持原值 */
@@ -691,14 +691,16 @@ function setScreen(list,date){
     SCREENMAP[s.code]=s;
     var a=ALLMAP[s.code], q=Q[s.code];
     if(s.close!=null){
-      if(a){
+      if(a&&a.asOf&&date&&a.asOf>date){
+        /* 已套用較新的14:05收盤價：較舊的篩選快照不得把價格/日期倒退（啟動競速） */
+      }else if(a){
         /* 日期變新：漲跌%以新收盤對前一快照收盤重算（間隔過長無法確定是單日漲跌就留空，不假裝；
            已先被K線更新到同一日期者保留其漲跌，不重算成0） */
         if(s.chg!=null&&isFinite(s.chg)) a.change_pct=s.chg;
         else if(newer&&a.asOf!==date) a.change_pct=(gapDays<=3&&a.price>0)?(s.close-a.price)/a.price*100:null;
         a.price=s.close; if(date) a.asOf=date;
       }
-      if(q&&q.kind==='stock'){ q.price=s.close; q.change_pct=a?a.change_pct:(newer?null:q.change_pct); if(date) q.asOf=date; }
+      if(q&&q.kind==='stock'&&!(q.asOf&&date&&q.asOf>date)){ q.price=s.close; q.change_pct=a?a.change_pct:(newer?null:q.change_pct); if(date) q.asOf=date; }
       syncFocus(s.code);
     }
     if(q&&q.kind==='stock') q.rs=Math.round(s.rs);
@@ -790,6 +792,8 @@ function applyPostCloseSnapshot(payload,source){
       if(state.adjMode==='adj'&&typeof loadAdj==='function') loadAdj(currentDetail,true);
     }
     setSnapshotLiveUI();
+    /* 篩選快照若在14:05收盤價之後才到，重套今日收盤價/K棒，價格不倒退 */
+    if(typeof lastClosePayload!=='undefined'&&lastClosePayload&&lastClosePayload.date>SCREEN_DATE) applyClosePrices(lastClosePayload);
     return true;
   }catch(e){ return false; }
 }
@@ -2825,7 +2829,7 @@ function openDetail(code,keep){
     +'<h3>'+esc(q.name)+' <span class="num" style="color:var(--faint);font-size:15px">'+q.code+'</span></h3>'
     +'<div class="meta">'+esc(q.theme|| (q.kind==='us'?'美股':'指數'))+' · '+esc(q.asOf?(q.asOf+' 收盤（盤後快照）'):(q.kind==='stock'?snapshotLabel():'內建收盤快照'))+'</div>'
     +'<div class="bigpr"><span class="p num">'+fmt(q.price)+'</span><span class="num '+cls(q.change_pct)+'"><b>'+pct(q.change_pct)+'</b></span></div>'
-    + (afterHours[code]&&afterHours[code].price>0 ? '<div class="meta">盤後定價 <b class="num">'+fmt(afterHours[code].price)+'</b> · 成交 <b class="num">'+Number(afterHours[code].volume||0).toLocaleString('zh-TW')+' 張</b>（'+esc(afterHoursDate||'')+' 電子盤）</div>' : '')
+    + (afterHours[code]&&afterHours[code].price>0 ? '<div class="meta">盤後定價 <b class="num">'+fmt(afterHours[code].price)+'</b> · 成交 <b class="num">'+Number(afterHours[code].volume||0).toLocaleString('zh-TW')+' 張</b>（'+esc(afterHoursDate||'')+'）</div>' : '')
     + screenInfoHTML(code)
     + '<div id="chartSlot">'+chartHTML(code)+'</div>'
     + (f ? '<p class="why"><b style="color:var(--text)">焦點理由：</b>'+esc(f.rationale)+'<br><b style="color:var(--text)">操作提示：</b>'+esc(f.hint)+'</p>' : '')
