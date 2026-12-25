@@ -370,6 +370,13 @@ button{font:inherit;touch-action:manipulation;color:inherit;background:none;bord
  .disclaimer{font-size:13px}
  /* 選股：左側篩選＋股票表 */
  .view[data-tab="screener"]>*{max-width:1040px;margin-inline:auto}
+ /* 模擬：限寬置中，總覽/持股多欄，賣出輸入框不拉滿寬螢幕；detail 開啟縮排時 auto-fit 自動減欄不重疊 */
+ .view[data-tab="paper"]>*{max-width:1040px;margin-inline:auto}
+ .view[data-tab="paper"] .pgrid{grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr))}
+ .view[data-tab="paper"] .phold-grid{grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr))}
+ .view[data-tab="paper"] .paper-form{grid-template-columns:minmax(0,200px) minmax(0,200px) 84px}
+ .view[data-tab="paper"] .paper-cap{grid-template-columns:minmax(0,340px) auto}
+ .view[data-tab="paper"] .paper-actions{max-width:520px}
  .search{font-size:16.5px;padding:15px 18px}
  .filters{gap:10px;margin-top:16px}
  .filters button{font-size:14.5px;padding:9px 17px}
