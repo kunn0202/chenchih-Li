@@ -437,14 +437,29 @@ button{font:inherit;touch-action:manipulation;color:inherit;background:none;bord
  .lvrow{grid-template-columns:74px 1fr auto;gap:6px}.lvpeople{display:none}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
-.pcard{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px}
-.pgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;font-size:13px;color:var(--dim)}
-.pgrid b{display:block;font-size:19px;color:var(--text);margin-top:2px}
-.prow{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:12px 14px;margin-bottom:10px}
-.prow-h{display:flex;justify-content:space-between;align-items:center;gap:10px}
-.prow-h .nm{font-weight:900;font-size:16px}
-.prow-h .cd{color:var(--faint);font-size:12.5px;margin-left:6px}
-.prow-d{color:var(--dim);font-size:13px;margin-top:6px;line-height:1.6}
+ .pcard{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px}
+.pgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px 14px;font-size:13px;color:var(--dim)}
+.pgrid>div{min-width:0}
+.pgrid b{display:block;font-size:19px;color:var(--text);margin-top:2px;white-space:nowrap}
+.phold{display:block;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:10px}
+.phold-h{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.phold-h .nm{font-weight:900;font-size:17px}
+.phold-h .cd{color:var(--faint);font-size:12.5px;margin-left:6px}
+.phold-pl{text-align:right;font-size:16px;white-space:nowrap}
+.phold-pl small{display:block;font-size:13px;margin-top:1px}
+.phold-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 8px;margin-top:12px}
+.phold-grid>div{min-width:0;color:var(--dim);font-size:12px}
+.phold-grid b{display:block;color:var(--text);font-size:15.5px;margin-top:2px;white-space:nowrap}
+.phold-grid small{display:block;color:var(--faint);font-size:11px;margin-top:1px;white-space:nowrap}
+.paper-form{display:grid;grid-template-columns:1fr 1fr 84px;gap:8px;align-items:end;margin-top:12px;font-size:12.5px;color:var(--dim)}
+.paper-form label{display:block;min-width:0}
+.paper-form input{width:100%;box-sizing:border-box;margin-top:4px;background:#071238;border:1px solid var(--line);border-radius:10px;color:var(--text);padding:10px;font-size:15px}
+.paper-form .sellbtn{height:43px;padding:9px 8px}
+.paper-cap{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end;margin-top:14px;font-size:12.5px;color:var(--dim)}
+.paper-cap label{display:block;min-width:0}
+.paper-cap input{width:100%;box-sizing:border-box;margin-top:4px;background:#071238;border:1px solid var(--line);border-radius:10px;color:var(--text);padding:10px;font-size:15px}
+.paper-actions{display:flex;gap:8px;margin-top:10px}
+.paper-actions .sellbtn{flex:1}
 .prow-sell{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px;font-size:13.5px;color:var(--dim)}
 .prow-sell input{width:110px;background:#071238;border:1px solid var(--line);border-radius:10px;color:var(--text);padding:9px 10px;font-size:15px}
 .sellbtn{background:var(--panel2);border:1px solid var(--accent);color:var(--accent);border-radius:999px;padding:9px 16px;font-weight:900;font-size:14px}
@@ -457,7 +472,7 @@ button{font:inherit;touch-action:manipulation;color:inherit;background:none;bord
 .paper-modal{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(420px,calc(100vw - 32px));background:#0a1436;border:1px solid #2b4aa8;border-radius:20px;padding:20px;box-shadow:0 20px 60px rgba(0,0,0,.6)}
 .paper-modal h3{margin:0 44px 4px 0;font-size:19px}
 .paper-modal .meta{color:var(--dim);font-size:13px;margin-bottom:12px}
-.paper-modal .prow-sell input{width:120px}
+.paper-modal .paper-form{grid-template-columns:1fr 1fr}
 .paper-modal-x{position:absolute;top:12px;right:12px;width:40px;height:40px;border:2px solid #f87171;background:#7f1d1d;border-radius:50%;font-size:18px;font-weight:900;color:#fff}
 .phist{padding:8px 2px;border-bottom:1px dashed rgba(70,100,200,.3);font-size:13.5px;color:var(--dim);line-height:1.6}
 </style>
@@ -1497,10 +1512,15 @@ function paperFee(amount){ return Math.max(20,Math.round(amount*0.001425)); }
 function paperTax(code,amount){ return Math.round(amount*(/^00/.test(code)?0.001:0.003)); }
 function paperToday(){ var n=taipeiNow(); return n.getFullYear()+'-'+('0'+(n.getMonth()+1)).slice(-2)+'-'+('0'+n.getDate()).slice(-2); }
 function paperPriceOf(code){
-  if(paperPrices[code]) return paperPrices[code];
-  var q=Q[code];
-  if(q&&q.price) return {price:q.price,date:q.asOf||SCREEN_DATE,src:'盤後快照'};
-  return null;
+  /* 最新日期優先：舊的 close_prices/FinMind 價不得蓋掉較新的盤後快照價（反之亦然） */
+  var best=null;
+  function consider(price,date,src){ if(price>0&&date&&(!best||date>best.date)) best={price:price,date:date,src:src}; }
+  var pp=paperPrices[code]; if(pp) consider(pp.price,pp.date,pp.src||'收盤價');
+  var q=Q[code]; if(q) consider(q.price,q.asOf||SCREEN_DATE,'盤後快照');
+  var a=ALLMAP[code]; if(a) consider(a.price,a.asOf,'盤後快照');
+  var sc=SCREENMAP[code]; if(sc) consider(sc.close,SCREEN_DATE,'盤後快照');
+  if(!best&&pp) best=pp;
+  return best;
 }
 function money(n){ return Math.round(n).toLocaleString('zh-TW'); }
 function plCls(n){ return n>0?'up':(n<0?'down':'flat'); }
@@ -1546,7 +1566,7 @@ function paperFetchPrices(){
       .then(function(r){ return r.json(); })
       .then(function(j){
         var d=(j&&j.data)||[];
-        if(d.length){ var last=d[d.length-1]; paperPrices[h.code]={price:last.close,date:last.date,src:'收盤價'}; ok++; }
+        if(d.length){ var last=d[d.length-1]; var curP=paperPriceOf(h.code); if(!curP||last.date>=curP.date){ paperPrices[h.code]={price:last.close,date:last.date,src:'收盤價'}; } ok++; }
       })
       .catch(function(){})
       .then(function(){
@@ -1570,9 +1590,9 @@ function openPaperBuyModal(code,price){
   if(!wrap){
     wrap=document.createElement('div'); wrap.id='paperModalWrap'; wrap.className='paper-modal-wrap';
     wrap.innerHTML='<div class="paper-modal" role="dialog" aria-label="模擬買入"><button class="paper-modal-x" data-paper-modal-close="1" aria-label="關閉">✕</button>'
-      +'<h3 id="paperModalTitle"></h3><div class="meta">模擬買入 · 以輸入金額換算股數（零股可）</div>'
-      +'<div class="prow-sell">金額 <input type="number" inputmode="numeric" id="paperModalAmount" value="100000" aria-label="買入金額"> 元'
-      +' 價格 <input type="number" inputmode="decimal" step="0.01" id="paperModalPrice" aria-label="買入價"> 元</div>'
+      +'<h3 id="paperModalTitle"></h3><div class="meta" id="paperModalMeta">模擬買入 · 以輸入金額換算股數（零股可）</div>'
+      +'<div class="paper-form"><label>金額（元）<input type="number" inputmode="numeric" id="paperModalAmount" value="100000" aria-label="買入金額"></label>'
+      +'<label>價格（元）<input type="number" inputmode="decimal" step="0.01" id="paperModalPrice" aria-label="買入價"></label></div>'
       +'<p class="scope" id="paperModalMsg">扣手續費 0.1425%（最低 20 元），現金不足會擋下。</p>'
       +'<button class="buybtn" data-paper-modal-go="1">確認買入</button></div>';
     document.body.appendChild(wrap);
@@ -1580,7 +1600,9 @@ function openPaperBuyModal(code,price){
   }
   document.getElementById('paperModalTitle').textContent=name+' '+code;
   document.getElementById('paperModalAmount').value=100000;
-  document.getElementById('paperModalPrice').value=price;
+  var latest=paperPriceOf(code);
+  document.getElementById('paperModalPrice').value=latest?latest.price:price;
+  document.getElementById('paperModalMeta').textContent='模擬買入 · 以輸入金額換算股數（零股可）'+(latest?' · 預設價為 '+latest.date+' '+latest.src:'');
   document.getElementById('paperModalMsg').textContent='扣手續費 0.1425%（最低 20 元），現金不足會擋下。';
   wrap.classList.add('open');
 }
@@ -1593,13 +1615,19 @@ function renderPaper(){
     var val=cur*h.shares, pl=val-h.totalCost, pctv=h.totalCost?pl/h.totalCost*100:0;
     mv+=val; unreal+=pl;
     var days=Math.max(0,Math.round((new Date(paperToday())-new Date(h.buyDate))/864e5));
-    rows+='<div class="prow"><div class="prow-h"><button data-open="'+h.code+'" style="text-align:left;padding:0"><span class="nm">'+esc(h.name)+'</span><span class="cd num">'+h.code+'</span></button>'
-      +'<span class="num '+plCls(pl)+'"><b>'+plTxt(pl)+'（'+(pctv>0?'+':'')+pctv.toFixed(2)+'%）</b></span></div>'
-      +'<div class="prow-d num">股數 '+h.shares.toLocaleString('zh-TW')+' · 成本 '+fmt(h.avgCost)+' · 現價 '+fmt(cur)+(pr?'（'+esc(pr.date)+' '+esc(pr.src)+'）':'')
-      +' · 市值 '+money(val)+' · 持有 '+days+' 天（'+esc(h.buyDate)+' 買入）</div>'
-      +'<div class="prow-sell"><input type="number" inputmode="numeric" id="sellShares-'+h.code+'" value="'+h.shares+'" min="1" max="'+h.shares+'" aria-label="賣出股數"> 股'
-      +' <input type="number" inputmode="decimal" step="0.01" id="sellPrice-'+h.code+'" value="'+cur+'" aria-label="賣出價"> 元'
-      +' <button class="sellbtn" data-paper-sell="'+h.code+'">賣出</button></div></div>';
+    rows+='<div class="phold"><div class="phold-h"><button data-open="'+h.code+'" style="text-align:left;padding:0"><span class="nm">'+esc(h.name)+'</span><span class="cd num">'+h.code+'</span></button>'
+      +'<span class="phold-pl num '+plCls(pl)+'"><b>'+plTxt(pl)+'</b><small>'+(pctv>0?'+':'')+pctv.toFixed(2)+'%</small></span></div>'
+      +'<div class="phold-grid num">'
+      +'<div>現價<b>'+fmt(cur)+'</b><small>'+(pr?esc(pr.date.slice(5).replace('-','/'))+' '+esc(pr.src):'無報價')+'</small></div>'
+      +'<div>成本<b>'+fmt(h.avgCost)+'</b><small>'+esc(h.buyDate.slice(5).replace('-','/'))+' 買入</small></div>'
+      +'<div>股數<b>'+h.shares.toLocaleString('zh-TW')+'</b><small>持有 '+days+' 天</small></div>'
+      +'<div>市值<b>'+money(val)+'</b></div>'
+      +'<div>投入成本<b>'+money(h.totalCost)+'</b></div>'
+      +'<div>損益<b class="'+plCls(pl)+'">'+plTxt(pl)+'</b></div>'
+      +'</div>'
+      +'<div class="paper-form"><label>賣出股數<input type="number" inputmode="numeric" id="sellShares-'+h.code+'" value="'+h.shares+'" min="1" max="'+h.shares+'" aria-label="賣出股數"></label>'
+      +'<label>賣出價（元）<input type="number" inputmode="decimal" step="0.01" id="sellPrice-'+h.code+'" value="'+cur+'" aria-label="賣出價"></label>'
+      +'<button class="sellbtn" data-paper-sell="'+h.code+'">賣出</button></div></div>';
   });
   var total=p.cash+mv, totalPl=total-p.capital;
   var sells=p.history.filter(function(x){return x.side==='賣';});
@@ -1618,10 +1646,10 @@ function renderPaper(){
     +'<div>未實現損益<b class="'+plCls(unreal)+'">'+plTxt(unreal)+'</b></div>'
     +'<div>已實現損益<b class="'+plCls(p.realized)+'">'+plTxt(p.realized)+'</b></div>'
     +'</div>'
-    +'<div class="prow-sell" style="margin-top:10px">總資金 <input type="number" inputmode="numeric" id="paperCapital" value="'+p.capital+'" aria-label="總資金"> 元'
-    +' <button class="sellbtn" data-paper-capital="1">設定</button>'
-    +' <button class="sellbtn" data-paper-refresh="1">更新收盤價</button>'
-    +' <button class="sellbtn danger" data-paper-reset="1">重置</button></div>'
+    +'<div class="paper-cap"><label>總資金（元）<input type="number" inputmode="numeric" id="paperCapital" value="'+p.capital+'" aria-label="總資金"></label>'
+    +'<button class="sellbtn" data-paper-capital="1">設定</button></div>'
+    +'<div class="paper-actions"><button class="sellbtn" data-paper-refresh="1">更新收盤價</button>'
+    +'<button class="sellbtn danger" data-paper-reset="1">重置</button></div>'
     +(paperPriceMsg?'<p class="scope">'+esc(paperPriceMsg)+'</p>':'')
     +'<p class="scope">買入：自選/選股清單按紅色「買入」，或到個股詳情按「模擬買入」，輸入金額換算股數。價格為收盤價（盤後更新，日期標在各檔），扣手續費 0.1425%（最低 20 元）與證交稅（賣出 0.3%、ETF 0.1%）。資料只存在這台裝置。</p></div>'
     +'<h3 class="sec-title">持股（'+p.holdings.length+' 檔）</h3>'
@@ -2835,9 +2863,9 @@ function openDetail(code,keep){
     + (f ? '<p class="why"><b style="color:var(--text)">焦點理由：</b>'+esc(f.rationale)+'<br><b style="color:var(--text)">操作提示：</b>'+esc(f.hint)+'</p>' : '')
     + (q.kind==='stock' ? '<button class="addbtn'+(inWatch?' added':'')+'" data-toggle-watch="'+code+'">'+(inWatch?'★ 已在自選，點按移除':'☆ 加入自選股')+'</button>' : '')
     + (q.kind==='stock' ? '<button class="buybtn" data-paper-buy-open="1">模擬買入</button>'
-      +'<div id="paperBuyForm" style="display:none"><div class="prow-sell">金額 <input type="number" inputmode="numeric" id="paperBuyAmount" value="100000" aria-label="買入金額"> 元'
-      +' 價格 <input type="number" inputmode="decimal" step="0.01" id="paperBuyPrice" value="'+q.price+'" aria-label="買入價"> 元'
-      +' <button class="sellbtn" data-paper-buy-go="'+code+'">確認買入</button></div>'
+      +'<div id="paperBuyForm" style="display:none"><div class="paper-form"><label>金額（元）<input type="number" inputmode="numeric" id="paperBuyAmount" value="100000" aria-label="買入金額"></label>'
+      +'<label>價格（元）<input type="number" inputmode="decimal" step="0.01" id="paperBuyPrice" value="'+((typeof paperPriceOf==='function'&&paperPriceOf(code))?paperPriceOf(code).price:q.price)+'" aria-label="買入價"></label>'
+      +'<button class="sellbtn" data-paper-buy-go="'+code+'">確認買入</button></div>'
       +'<p class="scope" id="paperBuyMsg">以輸入金額換算股數（零股可），扣手續費 0.1425%（最低 20 元），現金不足會擋下。</p></div>' : '')
     +'<button class="closebtn" data-close="1">關閉</button>';
   document.getElementById('sheetWrap').classList.add('open');
