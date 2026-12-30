@@ -140,7 +140,7 @@ button{font:inherit;touch-action:manipulation;color:inherit;background:none;bord
 .batt-cells{font-size:11px;font-weight:900;white-space:nowrap}.batt-cells.strong{color:#f87171}.batt-cells.flat{color:#fb923c}.batt-cells.weak{color:#4ade80}.batt-cells.unknown{color:#94a3b8}
 .guide-strength{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:12px;margin:12px 0}.guide-strength .gs-card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px 14px 22px;text-align:center}.guide-strength .gs-card b{font-size:16px}.guide-strength .gs-card p{font-size:13.5px!important;line-height:1.65!important;color:var(--dim);margin:8px 0 0}.guide-strength .gs-icons{display:flex;flex-direction:column;align-items:center;gap:11px;margin-top:14px;padding:8px 0}.guide .batt-legend{justify-content:center;font-size:14px;margin:10px 0}.guide .batt-legend span{font-size:14px}
 .strength .batt .lab,.strength .gaugebox .lab{margin-top:10px}.batt-legend{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}.batt-legend span{font-size:11px;font-weight:900}.batt-legend .lg-strong{color:#f87171}.batt-legend .lg-flat{color:#fb923c}.batt-legend .lg-weak{color:#4ade80}
-.mcard .mini-strength{margin:8px 0}.mcard{min-height:180px}.mcard .strength{margin-top:16px}.focus .mini-strength,.phold .mini-strength{margin:10px auto}
+.mcard .mini-strength{margin:8px 0}.mcard{min-height:180px}.mcard .strength{margin-top:16px}.mcard.idx .who svg{width:100%;max-width:170px;height:auto;margin-top:16px}.mcard.idx .strength{margin-top:0;flex:none}.focus .mini-strength,.phold .mini-strength{margin:10px auto}
 @media(max-width:640px){.mini-strength{width:76px;gap:11px;padding:6px 0}.mini-batt-svg{width:68px}.mini-strength .gauge-svg{width:68px}.mini-lab{font-size:10.5px}.mini-txt{font-size:10.5px}}
 .moreconds-btn{width:100%;margin-top:10px;border:1px dashed var(--line);background:transparent;border-radius:12px;padding:10px;color:var(--accent);font-weight:900}
 .cond-simple-note{color:var(--faint);font-size:12.5px;margin-top:12px}
@@ -1686,9 +1686,14 @@ function loadChips(){
 /* ---------- 大盤 ---------- */
 function marketCard(q){
   var isIdx=(q.code==='TWII'||q.code==='TWOII');
+  if(isIdx) return '<button class="mcard idx" data-open="'+q.code+'" aria-label="查看 '+esc(q.name)+' 詳情">'
+    +'<span class="who"><span class="nm">'+esc(q.name)+'</span><span class="cd num">'+q.code+'</span>'
+    + sparkSVG(q.spark,q.change_pct,170,64)+'</span>'
+    + strengthHTML(q.code,true)
+    +'<span class="pr"><span class="p num">'+fmt(q.price)+'</span><span class="c num '+cls(q.change_pct)+'">'+pct(q.change_pct)+'</span></span></button>';
   return '<button class="mcard" data-open="'+q.code+'" aria-label="查看 '+esc(q.name)+' 詳情">'
     +'<span class="who"><span class="nm">'+esc(q.name)+'</span><span class="cd num">'+q.code+'</span>'
-    +(isIdx?strengthHTML(q.code,true):miniStrengthHTML(q.code))+'</span>'
+    +miniStrengthHTML(q.code)+'</span>'
     + sparkSVG(q.spark,q.change_pct,84,32)
     +'<span class="pr"><span class="p num">'+fmt(q.price)+'</span><span class="c num '+cls(q.change_pct)+'">'+pct(q.change_pct)+'</span></span></button>';
 }
