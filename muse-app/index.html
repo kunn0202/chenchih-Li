@@ -1364,14 +1364,18 @@ function miniStrengthHTML(code){
 }
 function todayPicksHTML(){
   var cards=TODAY_PICKS.map(function(f){
-    var q=Q[f.code], price=(q&&q.price)||f.price, ch=q?q.change_pct:null;
+    var q=Q[f.code], a=ALLMAP[f.code], sc=SCREENMAP[f.code], lb=liveBars[f.code];
+    /* 價格自動抓最新收盤（close_prices/liveBars 優先），不寫死盤前舊價 */
+    var price=(lb&&lb.c>0)?lb.c:((a&&a.price>0&&(!closePriceDate||a.asOf>=closePriceDate))?a.price:((sc&&sc.close>0)?sc.close:((q&&q.price)||f.price)));
+    var ch=(a&&a.change_pct!=null)?a.change_pct:(q?q.change_pct:null);
+    if(lb&&f.price&&closePriceDate&&closePriceDate===TODAY_PICKS_DATE) ch=(price-f.price)/f.price*100;
     return '<button class="pick-card" data-open="'+f.code+'" aria-label="查看今日推薦 '+esc(f.name)+' 詳情"><span class="pick-main">'
       +'<span class="nm">'+esc(f.name)+'</span><span class="cd num">'+f.code+'</span><div class="th">'+esc(f.theme)+'</div>'
       +'<div class="pr num">'+fmt(price)+(ch!=null?' <span class="'+cls(ch)+'" style="font-size:13px">'+pct(ch)+'</span>':'')+'</div>'
       +'<div class="sr2">支撐 '+fmt(f.support)+'｜壓力 '+fmt(f.resistance)+'</div></span>'+miniStrengthHTML(f.code)+'</button>';
   }).join('');
   return '<section class="today-picks" aria-label="今日推薦股票"><h3>⭐ 今日推薦股票</h3>'
-    +'<div class="sub">'+TODAY_PICKS_DATE+' 盤前推薦 · 點任一檔看詳情與電池碼表 · 資訊僅供參考</div>'
+    +'<div class="sub">'+TODAY_PICKS_DATE+' 盤前推薦 · 價格 '+(closePriceDate||TODAY_PICKS_DATE)+' 收盤 · 點任一檔看詳情與電池碼表 · 資訊僅供參考</div>'
     +'<div class="pick-grid">'+cards+'</div></section>';
 }
 
